@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -375,7 +376,9 @@ public sealed class ListingStore(IWebHostEnvironment environment, IConfiguration
         }
         catch (Exception ex)
         {
-            Status = "Synchronization failed: " + ex.Message;
+            Status = ex.GetBaseException() is Win32Exception { NativeErrorCode: 1260 }
+                ? ""
+                : "Synchronization failed.";
             logger.LogError(ex, "Apartment synchronization failed");
         }
         finally
