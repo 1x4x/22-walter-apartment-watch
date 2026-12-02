@@ -22,6 +22,7 @@
         <span class="status" role="status">@Store.Status</span>
     </div>
     <div class="topbar-actions">
+        <span class="fetch-time" role="timer">Refresh in <span id="refresh-countdown">5:00</span></span>
         <button type="button" disabled="@(busy || Store.IsSyncing)" @onclick="SyncAsync">@(busy || Store.IsSyncing ? "Synchronizing…" : "↻ Synchronize now")</button>
         <a href="https://www.bostadtyreso.se/ledigt/lagenhet" target="_blank" rel="noopener noreferrer">Source ↗</a>
     </div>
