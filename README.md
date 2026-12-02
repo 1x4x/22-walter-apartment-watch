@@ -1,3 +1,5 @@
+https://github.com/1x4x/22-walter-apartment-watch/blob/main/apartmentwatch-1.png
+
 # 🏠 Tyresö Apartment Watch
 
 Dark-mode **ASP.NET Core Blazor (.NET 10)** website for monitoring apartments listed by [Tyresö Bostadsförmedling](https://www.bostadtyreso.se/ledigt/lagenhet). Stores dated JSON snapshots and caches listing photographs on local disk. No SQL database.
