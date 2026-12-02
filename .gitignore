@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+Data/*.json
+wwwroot/images/*
+!wwwroot/images/.gitkeep

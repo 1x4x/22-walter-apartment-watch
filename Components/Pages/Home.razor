@@ -1,0 +1,186 @@
+@page "/"
+@rendermode InteractiveServer
+@inject ListingStore Store
+@using System.Globalization
+@implements IDisposable
+
+<PageTitle>Tyresö Apartment Watch</PageTitle>
+<header class="topbar">
+    <h1 class="brand">◈ TYRESÖ <span>APARTMENT WATCH</span></h1>
+    <div class="sync-info">
+        <p class="fetch-time">
+            Last successful fetch
+            @if ((Store.LastSuccessfulSync ?? lastArchivedFetch) is { } fetched)
+            {
+                <time datetime="@fetched.ToString("O", CultureInfo.InvariantCulture)">@Store.ToStockholmTime(fetched).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) (Stockholm)</time>
+            }
+            else
+            {
+                <span>Waiting for first fetch</span>
+            }
+        </p>
+        <span class="status" role="status">@Store.Status</span>
+    </div>
+    <div class="topbar-actions">
+        <button type="button" disabled="@(busy || Store.IsSyncing)" @onclick="SyncAsync">@(busy || Store.IsSyncing ? "Synchronizing…" : "↻ Synchronize now")</button>
+        <a href="https://www.bostadtyreso.se/ledigt/lagenhet" target="_blank" rel="noopener noreferrer">Source ↗</a>
+    </div>
+</header>
+<main>
+    <section class="toolbar" aria-label="Apartment filters">
+        <div class="count"><strong>@filtered.Length</strong> apartments <span class="muted">in selected snapshot</span></div>
+        <label>Archive date
+            <select value="@selectedDate" @onchange="ChangeDate">
+                @if (dates.Length == 0) { <option value="">No snapshots</option> }
+                @foreach (var entry in dates) { <option value="@entry">@entry</option> }
+            </select>
+        </label>
+        <label>Search
+            <input placeholder="Address or listing details…" @bind="search" @bind:event="oninput" />
+        </label>
+    </section>
+    @if (snapshot is null)
+    {
+        <section class="empty"><h2>No apartment archive yet</h2><p>Use “Synchronize now” to fetch listings. The website stores one JSON snapshot for each Stockholm calendar date.</p><p class="muted">If sync fails, check the status above and the application logs. The source website may change its markup.</p></section>
+    }
+    else if (filtered.Length == 0)
+    {
+        <section class="empty">No apartments match the current search.</section>
+    }
+    else
+    {
+        <div class="grid">
+            @foreach (var apartment in filtered)
+            {
+                <article class="apartment">
+                    @if (apartment.Images.Length > 0)
+                    {
+                        <img class="cover" loading="lazy" src="@apartment.Images[0]" alt="Photo of @apartment.Title" />
+                    }
+                    else { <div class="placeholder">No locally saved photo</div> }
+                    <div class="content">
+                        <div class="card-heading">
+                            <h2>@apartment.Title</h2>
+                            @if (apartment.HousingType is { } housingType)
+                            {
+                                <span class="housing-type" lang="sv">@housingType</span>
+                            }
+                        </div>
+                        <dl class="listing-facts">
+                            <div><dt>Rooms</dt><dd>@FormatNumber(apartment.Rooms)</dd></div>
+                            <div><dt>Monthly rent</dt><dd>@FormatNumber(apartment.MonthlyRent, " kr")</dd></div>
+                            <div><dt>Area</dt><dd>@FormatNumber(apartment.SquareMeters, " m²")</dd></div>
+                            <div><dt>Object no.</dt><dd>@(apartment.ObjectNumber ?? "—")</dd></div>
+                            <div>
+                                <dt>Highest queue points</dt>
+                                <dd class="@QueuePointsClass(apartment.HighestQueuePoints)">@FormatNumber(apartment.HighestQueuePoints)</dd>
+                            </div>
+                            <div><dt>Applicants</dt><dd>@FormatNumber(apartment.ApplicantCount)</dd></div>
+                            <div><dt>Published from</dt><dd>@FormatDate(apartment.PublishedFrom)</dd></div>
+                            <div><dt>Published until</dt><dd>@FormatDate(apartment.PublishedUntil)</dd></div>
+                        </dl>
+                        <div class="card-actions">
+                        <details>
+                            <summary>Listing details &amp; photos</summary>
+                            <p class="muted">Last seen @Store.ToStockholmTime(apartment.LastSeen).ToString("yyyy-MM-dd HH:mm")</p>
+                            <p class="details">@apartment.Details</p>
+                            <div class="thumbs">
+                                @foreach (var photo in apartment.Images.Skip(1))
+                                {
+                                    <a href="@photo" target="_blank" rel="noopener noreferrer"><img src="@photo" alt="Additional apartment photo" loading="lazy" /></a>
+                                }
+                            </div>
+                        </details>
+                        <a class="listing-link" href="@apartment.Url" target="_blank" rel="noopener noreferrer">Original listing ↗</a>
+                        </div>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+    <footer>Data source: Tyresö Bostadsförmedling · Photos remain the property of their respective rights holders.</footer>
+</main>
+
+@code {
+    private static readonly CultureInfo Swedish = CultureInfo.GetCultureInfo("sv-SE");
+    private string selectedDate = "";
+    private string search = "";
+    private bool busy;
+    private Snapshot? snapshot;
+    private string[] dates = [];
+    private DateTimeOffset? lastArchivedFetch;
+    private DateTimeOffset? observedFetch;
+    private PeriodicTimer? refreshTimer;
+    private Apartment[] filtered => (snapshot?.Apartments ?? [])
+        .Where(x => (x.Title + " " + x.ObjectNumber + " " + x.HousingType + " " + x.Details)
+            .Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+    private static string FormatNumber(decimal? value, string unit = "") =>
+        value is { } number ? number.ToString("#,0.##", Swedish) + unit : "—";
+
+    private static string? QueuePointsClass(int? points) => points switch
+    {
+        >= 5000 => "queue-points-high",
+        < 5000 => "queue-points-low",
+        null => null
+    };
+
+    private static string FormatDate(DateOnly? value) =>
+        value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "—";
+
+    protected override async Task OnInitializedAsync()
+    {
+        observedFetch = Store.LastSuccessfulSync;
+        await LoadAsync();
+        lastArchivedFetch = snapshot?.Updated;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            refreshTimer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            _ = RefreshAsync(refreshTimer);
+        }
+    }
+
+    private async Task RefreshAsync(PeriodicTimer timer)
+    {
+        while (await timer.WaitForNextTickAsync())
+        {
+            await InvokeAsync(async () =>
+            {
+                if (observedFetch != Store.LastSuccessfulSync)
+                {
+                    observedFetch = Store.LastSuccessfulSync;
+                    await LoadAsync();
+                }
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose() => refreshTimer?.Dispose();
+
+    private async Task LoadAsync()
+    {
+        var followLatest = selectedDate == (dates.FirstOrDefault() ?? "");
+        dates = Store.Dates();
+        if (followLatest || !dates.Contains(selectedDate))
+            selectedDate = dates.FirstOrDefault() ?? "";
+        snapshot = await Store.ReadAsync(selectedDate);
+    }
+
+    private async Task ChangeDate(ChangeEventArgs args)
+    {
+        selectedDate = args.Value?.ToString() ?? "";
+        snapshot = await Store.ReadAsync(selectedDate);
+    }
+
+    private async Task SyncAsync()
+    {
+        busy = true;
+        try { await Store.SyncAsync(); await LoadAsync(); }
+        finally { busy = false; }
+    }
+}
