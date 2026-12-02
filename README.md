@@ -1,4 +1,4 @@
-https://github.com/1x4x/22-walter-apartment-watch/blob/main/apartmentwatch-1.png
+![alt text](https://github.com/1x4x/22-walter-apartment-watch/blob/main/apartmentwatch-1.png)
 
 # 🏠 Tyresö Apartment Watch
 
